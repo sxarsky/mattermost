@@ -11,6 +11,14 @@ type ChannelStats struct {
 	FilesCount      int64  `json:"files_count"`
 }
 
+// ChannelRoleCounts reports how a channel's membership splits across scheme roles.
+type ChannelRoleCounts struct {
+	ChannelId string `json:"channel_id"`
+	Admins    int64  `json:"admins"`
+	Members   int64  `json:"members"`
+	Guests    int64  `json:"guests"`
+}
+
 func (o *ChannelStats) MemberCount_() float64 {
 	return float64(o.MemberCount)
 }

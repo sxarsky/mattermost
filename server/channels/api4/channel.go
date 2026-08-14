@@ -72,6 +72,7 @@ func (api *API) InitChannel() {
 	api.BaseRoutes.Channel.Handle("/restore", api.APISessionRequired(restoreChannel)).Methods(http.MethodPost)
 	api.BaseRoutes.Channel.Handle("", api.APISessionRequired(deleteChannel)).Methods(http.MethodDelete)
 	api.BaseRoutes.Channel.Handle("/stats", api.APISessionRequired(getChannelStats)).Methods(http.MethodGet)
+	api.BaseRoutes.Channel.Handle("/role_counts", api.APISessionRequired(getChannelRoleCounts)).Methods(http.MethodGet)
 	api.BaseRoutes.Channel.Handle("/pinned", api.APISessionRequired(getPinnedPosts)).Methods(http.MethodGet)
 	api.BaseRoutes.Channel.Handle("/timezones", api.APISessionRequired(getChannelMembersTimezones)).Methods(http.MethodGet)
 	api.BaseRoutes.Channel.Handle("/members_minus_group_members", api.APISessionRequired(channelMembersMinusGroupMembers)).Methods(http.MethodGet)
@@ -1024,6 +1025,40 @@ func getChannelStats(c *Context, w http.ResponseWriter, r *http.Request) {
 		FilesCount:      filesCount,
 	}
 	if err := json.NewEncoder(w).Encode(stats); err != nil {
+		c.Logger.Warn("Error while writing response", mlog.Err(err))
+	}
+}
+
+func getChannelRoleCounts(c *Context, w http.ResponseWriter, r *http.Request) {
+	c.RequireChannelId()
+	if c.Err != nil {
+		return
+	}
+
+	if ok, _ := c.App.SessionHasPermissionToChannel(c.AppContext, *c.AppContext.Session(), c.Params.ChannelId, model.PermissionReadChannel); !ok {
+		c.SetPermissionError(model.PermissionReadChannel)
+		return
+	}
+
+	members, err := c.App.GetChannelMembersPage(c.AppContext, c.Params.ChannelId, c.Params.Page, c.Params.PerPage)
+	if err != nil {
+		c.Err = err
+		return
+	}
+
+	roleCounts := model.ChannelRoleCounts{ChannelId: c.Params.ChannelId}
+	for _, member := range members {
+		switch {
+		case member.SchemeGuest:
+			roleCounts.Guests++
+		case member.SchemeAdmin:
+			roleCounts.Admins++
+		default:
+			roleCounts.Members++
+		}
+	}
+
+	if err := json.NewEncoder(w).Encode(roleCounts); err != nil {
 		c.Logger.Warn("Error while writing response", mlog.Err(err))
 	}
 }
