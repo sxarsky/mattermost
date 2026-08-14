@@ -995,6 +995,24 @@ func getChannelStats(c *Context, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	members, err := c.App.GetChannelMembersPage(c.AppContext, c.Params.ChannelId, c.Params.Page, c.Params.PerPage)
+	if err != nil {
+		c.Err = err
+		return
+	}
+
+	roleBreakdown := model.ChannelRoleBreakdown{}
+	for _, member := range members {
+		switch {
+		case member.SchemeGuest:
+			roleBreakdown.Guests++
+		case member.SchemeAdmin:
+			roleBreakdown.Admins++
+		default:
+			roleBreakdown.Members++
+		}
+	}
+
 	guestCount, err := c.App.GetChannelGuestCount(c.AppContext, c.Params.ChannelId)
 	if err != nil {
 		c.Err = err
@@ -1019,6 +1037,7 @@ func getChannelStats(c *Context, w http.ResponseWriter, r *http.Request) {
 	stats := model.ChannelStats{
 		ChannelId:       c.Params.ChannelId,
 		MemberCount:     memberCount,
+		RoleBreakdown:   roleBreakdown,
 		GuestCount:      guestCount,
 		PinnedPostCount: pinnedPostCount,
 		FilesCount:      filesCount,

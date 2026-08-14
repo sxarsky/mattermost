@@ -4,11 +4,19 @@
 package model
 
 type ChannelStats struct {
-	ChannelId       string `json:"channel_id"`
-	MemberCount     int64  `json:"member_count"`
-	GuestCount      int64  `json:"guest_count"`
-	PinnedPostCount int64  `json:"pinnedpost_count"`
-	FilesCount      int64  `json:"files_count"`
+	ChannelId       string               `json:"channel_id"`
+	MemberCount     int64                `json:"member_count"`
+	RoleBreakdown   ChannelRoleBreakdown `json:"role_breakdown"`
+	GuestCount      int64                `json:"guest_count"`
+	PinnedPostCount int64                `json:"pinnedpost_count"`
+	FilesCount      int64                `json:"files_count"`
+}
+
+// ChannelRoleBreakdown summarizes how a channel's membership splits across roles.
+type ChannelRoleBreakdown struct {
+	Admins  int64 `json:"admins"`
+	Members int64 `json:"members"`
+	Guests  int64 `json:"guests"`
 }
 
 func (o *ChannelStats) MemberCount_() float64 {
