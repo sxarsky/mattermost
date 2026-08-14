@@ -40,6 +40,7 @@ func (api *API) InitChannel() {
 	api.BaseRoutes.Channels.Handle("/members/{user_id:[A-Za-z0-9]+}/direct/read", api.APISessionRequired(readAllMessages)).Methods(http.MethodPut)
 	api.BaseRoutes.Channels.Handle("/{channel_id:[A-Za-z0-9]+}/scheme", api.APISessionRequired(updateChannelScheme)).Methods(http.MethodPut)
 	api.BaseRoutes.Channels.Handle("/stats/member_count", api.APISessionRequired(getChannelsMemberCount)).Methods(http.MethodPost)
+	api.BaseRoutes.Channels.Handle("/stats/member_counts", api.APISessionRequired(getChannelMemberCountStats)).Methods(http.MethodPost)
 
 	api.BaseRoutes.ChannelsForTeam.Handle("", api.APISessionRequired(getPublicChannelsForTeam)).Methods(http.MethodGet)
 	api.BaseRoutes.ChannelsForTeam.Handle("/deleted", api.APISessionRequired(getDeletedChannelsForTeam)).Methods(http.MethodGet)
@@ -1064,6 +1065,55 @@ func getChannelsMemberCount(c *Context, w http.ResponseWriter, r *http.Request) 
 	}
 
 	if err := json.NewEncoder(w).Encode(channelsMemberCount); err != nil {
+		c.Logger.Warn("Error while writing response", mlog.Err(err))
+	}
+}
+
+// channelMemberCountStat is a single entry in the bulk member-count stats
+// response, pairing a channel with its current member count so dashboards can
+// render per-channel figures without issuing one request per channel.
+type channelMemberCountStat struct {
+	ChannelId   string `json:"channel_id"`
+	MemberCount int64  `json:"member_count"`
+}
+
+func getChannelMemberCountStats(c *Context, w http.ResponseWriter, r *http.Request) {
+	if c.Err != nil {
+		return
+	}
+
+	channelIDs, sortErr := model.SortedArrayFromJSON(r.Body)
+	if sortErr != nil {
+		c.Err = model.NewAppError("getChannelMemberCountStats", model.PayloadParseError, nil, "", http.StatusBadRequest).Wrap(sortErr)
+		return
+	}
+
+	channels, err := c.App.GetChannels(c.AppContext, channelIDs)
+	if err != nil {
+		c.Err = err
+		return
+	}
+
+	filteredIDs := make([]string, len(channels))
+	for i, ch := range channels {
+		filteredIDs[i] = ch.Id
+	}
+
+	countsByChannel, appErr := c.App.GetChannelsMemberCount(c.AppContext, filteredIDs)
+	if appErr != nil {
+		c.Err = appErr
+		return
+	}
+
+	stats := make([]channelMemberCountStat, 0, len(filteredIDs))
+	for _, id := range filteredIDs {
+		stats = append(stats, channelMemberCountStat{
+			ChannelId:   id,
+			MemberCount: countsByChannel[id],
+		})
+	}
+
+	if err := json.NewEncoder(w).Encode(stats); err != nil {
 		c.Logger.Warn("Error while writing response", mlog.Err(err))
 	}
 }
