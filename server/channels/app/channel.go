@@ -26,6 +26,8 @@ import (
 )
 
 const (
+	channelAttachmentPurgeLimit = 10000
+
 	UpdateMultipleMaximum = 200
 )
 
@@ -3624,6 +3626,10 @@ func (a *App) PermanentDeleteChannel(rctx request.CTX, channel *model.Channel) *
 		return model.NewAppError("PermanentDeleteChannel", "app.post_persistent_notification.delete_by_channel.app_error", nil, "", http.StatusInternalServerError).Wrap(err)
 	}
 
+	if err := a.purgeChannelAttachments(rctx, channel); err != nil {
+		return err
+	}
+
 	deleteAt := model.GetMillis()
 
 	if nErr := a.Srv().Store().Channel().PermanentDelete(rctx, channel.Id); nErr != nil {
@@ -3647,6 +3653,42 @@ func (a *App) PermanentDeleteChannel(rctx request.CTX, channel *model.Channel) *
 	message.Add("channel_id", channel.Id)
 	message.Add("delete_at", deleteAt)
 	a.Publish(message)
+
+	return nil
+}
+
+// purgeChannelAttachments removes the files uploaded to a channel from the file backend so the
+// storage is reclaimed when the channel is permanently deleted, rather than waiting for the
+// periodic orphan file sweep.
+func (a *App) purgeChannelAttachments(rctx request.CTX, channel *model.Channel) *model.AppError {
+	backend := a.FileBackend()
+
+	infos, nErr := a.Srv().Store().FileInfo().GetWithOptions(0, channelAttachmentPurgeLimit, &model.GetFileInfosOptions{
+		ChannelIds:     []string{channel.Id},
+		IncludeDeleted: true,
+	})
+	if nErr != nil {
+		return model.NewAppError("purgeChannelAttachments", "app.file_info.get_with_options.app_error", nil, "", http.StatusInternalServerError).Wrap(nErr)
+	}
+
+	for _, info := range infos {
+		if info.Path == "" {
+			if err := a.Srv().Store().FileInfo().PermanentDelete(rctx, info.Id); err != nil {
+				return model.NewAppError("purgeChannelAttachments", "app.file_info.permanent_delete.app_error", nil, "", http.StatusInternalServerError).Wrap(err)
+			}
+			continue
+		}
+
+		if err := backend.RemoveFile(info.Path); err != nil {
+			rctx.Logger().Warn(
+				"Failed to remove channel attachment from the file backend, leaving the record for the next sweep",
+				mlog.String("file_id", info.Id),
+				mlog.String("channel_id", channel.Id),
+				mlog.Err(err),
+			)
+			continue
+		}
+	}
 
 	return nil
 }
